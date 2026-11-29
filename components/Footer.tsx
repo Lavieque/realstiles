@@ -8,7 +8,7 @@ import { ChevronUp, Mail, Phone, MapPin, ChevronRight } from 'lucide-react';
 // Faixa acima do rodapé. Sem `href` o parceiro aparece sem ligação.
 const PARCEIROS: { nome: string; img: string; href?: string; externo?: boolean; legenda?: string; mostraNome?: boolean }[] = [
   { nome: 'Velsadigital', img: '/img/partner-velsadigital.svg', href: 'https://www.velsadigital.com/pt', externo: true, legenda: 'Página oficial', mostraNome: true },
-  { nome: 'ML-Transport', img: '/img/partner-ml-transport.jpg' },
+  { nome: 'ML-Transport', img: '/img/partner-ml-transport.jpg', href: 'https://www.mltransport.co.mz/', externo: true, legenda: 'Página oficial' },
   { nome: 'TMT Logistics', img: '/img/partner-tmt-logistics.png', href: '/parcerias', legenda: 'Conhecer a parceria' },
   { nome: 'CityLink', img: '/img/partner-citylink.jpg', href: 'https://citylink.co.mz/', externo: true, legenda: 'Página oficial' },
 ];
