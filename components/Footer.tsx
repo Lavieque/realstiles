@@ -145,6 +145,7 @@ export default async function Footer() {
 
       <div className="rodape-fundo">
         <span>{config.copyright}</span>
+        <span className="rodape-credito">by <a href="https://velsadigital.com" target="_blank" rel="noopener noreferrer">Velsa Digital</a></span>
         <nav className="rodape-legal" aria-label="Documentos legais">
           <Link href="/termos">Termos e condições</Link>
           <Link href="/politicas?tab=privacidade">Política de privacidade</Link>
