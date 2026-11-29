@@ -2123,6 +2123,7 @@ a.parceiro-cartao:hover .parceiro-legenda { color: var(--black); }
 .rodape-atalhos > a svg, .rodape-atalhos > button svg { color: var(--black); }
 .rodape-atalhos > a:hover, .rodape-atalhos > button:hover { background: #f2efe6; color: var(--black); }
 .rodape-fundo { max-width: 1200px; margin: 0 auto; border-top: 1px solid rgba(255,255,255,0.12); padding-top: 24px; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 10px 32px; font-size: 12px; }
+.rodape-credito a { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
 .rodape-legal { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 23px; }
 .rodape-legal a { color: inherit; text-decoration: underline; text-underline-offset: 3px; min-height: 34px; display: flex; align-items: center; }
 @media (max-width: 1150px) { .rodape-colunas { gap: 26px; } }
