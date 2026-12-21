@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { autenticar } from '@/lib/permissoes-server';
-import { criarEncomendaServidor, ErroEncomenda } from '@/lib/encomendas-server';
+import { criarEncomendaServidor, ErroEncomenda, ErroBeneficio } from '@/lib/encomendas-server';
+import { sincronizarVendas } from '@/lib/vendas-server';
 import { consumir } from '@/lib/rate-limit';
-import { notificarEncomendaCriada } from '@/lib/email';
+import { notificarEncomendaCriada, notificarEncomendaPaga } from '@/lib/email';
 import { adminDb } from '@/lib/firebase-admin';
 
 // Criação de encomendas. O cliente não escreve em `encomendas` (as
@@ -34,19 +35,29 @@ export async function POST(req: NextRequest) {
       forma_entrega: body?.forma_entrega,
       provincia: body?.provincia,
       zona: body?.zona,
+      usar_voucher: body?.usar_voucher === true,
+      usar_saldo: body?.usar_saldo === true,
     });
     // Avisa o cliente de que falta pagar. O email não pode fazer a criação
     // falhar, por isso os erros ficam no log e a resposta segue na mesma.
     try {
       const snap = await adminDb.collection('encomendas').doc(encomenda.id).get();
-      if (snap.exists) await notificarEncomendaCriada(encomenda.id, snap.data()!);
+      if (snap.exists) {
+        // Paga por inteiro com voucher e saldo: já está confirmada
+        if (encomenda.paga) await notificarEncomendaPaga(encomenda.id, snap.data()!);
+        else await notificarEncomendaCriada(encomenda.id, snap.data()!);
+      }
     } catch (e) {
       console.error('[encomendas] aviso de encomenda criada falhou', e);
     }
 
+    if (encomenda.paga) {
+      await sincronizarVendas(encomenda.id).catch(e => console.error('[encomendas] contagem de vendas falhou', e));
+    }
+
     return NextResponse.json(encomenda, { status: 201 });
   } catch (err) {
-    if (err instanceof ErroEncomenda) {
+    if (err instanceof ErroEncomenda || err instanceof ErroBeneficio) {
       return NextResponse.json({ error: err.message }, { status: err.http });
     }
     console.error('[encomendas] erro ao criar', err);

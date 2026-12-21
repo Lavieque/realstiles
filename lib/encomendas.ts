@@ -58,13 +58,19 @@ export interface Encomenda {
   notas: string;
   notas_admin: string;
   estado: EstadoEncomenda;
-  pagamento_metodo?: 'mpesa' | 'emola' | 'mkesh' | 'cartao' | 'paysuite';
+  // 'saldo': paga por inteiro com voucher e saldo de prenda
+  pagamento_metodo?: 'mpesa' | 'emola' | 'mkesh' | 'cartao' | 'paysuite' | 'saldo';
   pagamento_estado?: string;
   pagamento_ref?: string;
   pagamento_gateway?: 'zumbopay' | 'clicpay';
   notif_canal?: 'email' | 'whatsapp';
   historico_estados?: HistoricoEstado[];
   numero_sequencial?: number;
+  // Benefícios (lib/beneficios.ts): o total já vem com eles descontados
+  voucher_id?: string;
+  desconto_voucher?: number;
+  saldo_usado?: number;
+  data_entrega?: unknown;
   criado_em?: unknown;
   actualizado_em?: unknown;
 }
@@ -82,6 +88,10 @@ export interface EncomendaCriada {
   taxa_entrega: number;
   total: number;
   entrega_sob_consulta: boolean;
+  desconto_voucher: number;
+  saldo_usado: number;
+  // Paga por inteiro com voucher e saldo: já confirmada, sem pagamento a fazer
+  paga: boolean;
 }
 
 // Cria a encomenda através de /api/encomendas. O cliente envia o que escolheu
@@ -91,6 +101,7 @@ export interface EncomendaCriada {
 export async function criarEncomendaPendente({
   itens, morada, cidade, telefone, notas = '', pagamento_metodo,
   forma_entrega = 'domicilio', provincia = '', zona = '',
+  usar_voucher = false, usar_saldo = false,
 }: {
   itens: ItemEncomenda[];
   morada: string;
@@ -101,6 +112,8 @@ export async function criarEncomendaPendente({
   forma_entrega?: FormaEntrega;
   provincia?: string;
   zona?: string;
+  usar_voucher?: boolean;
+  usar_saldo?: boolean;
 }): Promise<EncomendaCriada> {
   const res = await apiFetch('/api/encomendas', {
     method: 'POST',
@@ -117,6 +130,8 @@ export async function criarEncomendaPendente({
       forma_entrega,
       provincia,
       zona,
+      usar_voucher,
+      usar_saldo,
     }),
   });
 
@@ -161,11 +176,34 @@ export async function actualizarEstado(
   await updateDoc(doc(db, 'encomendas', id), dados);
 }
 
+// Pelo servidor, que devolve o voucher e o saldo de prenda usados
 export async function cancelarEncomenda(id: string): Promise<void> {
-  await updateDoc(doc(db, 'encomendas', id), {
-    estado: 'cancelada',
-    actualizado_em: serverTimestamp(),
+  const res = await apiFetch('/api/encomendas/cancelar', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ encomenda_id: id }),
   });
+  if (!res.ok) {
+    const dados = await res.json().catch(() => ({}));
+    throw new Error(dados?.error || 'Não foi possível cancelar a encomenda.');
+  }
+}
+
+// Mudança de estado pelo admin: grava a data de entrega, o contador de
+// vendas, o voucher e o saldo, e emite o voucher de fidelidade se for caso.
+export async function mudarEstadoAdmin(
+  id: string,
+  estado: EstadoEncomenda,
+  notasAdmin: string | null = null,
+): Promise<{ novo_voucher: { valor: number } | null }> {
+  const res = await apiFetch('/api/admin/encomendas/estado', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ encomenda_id: id, estado, ...(notasAdmin !== null ? { notas_admin: notasAdmin } : {}) }),
+  });
+  const dados = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(dados?.error || 'Erro ao actualizar o estado');
+  return { novo_voucher: dados.novo_voucher ?? null };
 }
 
 export function badgeEstadoClass(estado: EstadoEncomenda): string {

@@ -137,8 +137,9 @@ service cloud.firestore {
       }
     }
 
-    // Encomendas — o cliente vê as suas e só pode cancelá-las; a equipa com
-    // 'encomendas' gere tudo ('dashboard' só lê).
+    // Encomendas — o cliente vê as suas; a equipa com 'encomendas' gere tudo
+    // ('dashboard' só lê). O cliente cancela por POST /api/encomendas/cancelar,
+    // que devolve o voucher e o saldo de prenda usados na encomenda.
     //
     // A criação passa obrigatoriamente por POST /api/encomendas: é lá que os
     // preços, a taxa de entrega e o total são calculados a partir dos
@@ -150,15 +151,30 @@ service cloud.firestore {
         && (resource.data.cliente_id == request.auth.uid
             || temPerm('encomendas') || temPerm('dashboard'));
       allow create: if false;
-      allow update: if temPerm('encomendas')
-        || (request.auth != null
-            && resource.data.cliente_id == request.auth.uid
-            && request.resource.data.estado == 'cancelada'
-            && camposAlterados().hasOnly(['estado', 'actualizado_em']));
+      allow update: if temPerm('encomendas');
       allow delete: if temPerm('encomendas');
 
       match /{sub=**} {
         allow read, write: if temPerm('encomendas');
+      }
+    }
+
+    // Voucher de fidelidade e saldo de prenda — escritos só pelo servidor
+    // (lib/beneficios-server.ts, Admin SDK). O cliente lê os seus; a equipa
+    // com 'encomendas' lê os vouchers, só o administrador geral lê saldos.
+    match /vouchers/{voucherId} {
+      allow read: if request.auth != null
+        && (resource.data.cliente_id == request.auth.uid || temPerm('encomendas'));
+      allow write: if false;
+    }
+
+    match /saldos/{uid} {
+      allow read: if request.auth != null && (request.auth.uid == uid || isSuper());
+      allow write: if false;
+
+      match /movimentos/{movimentoId} {
+        allow read: if request.auth != null && (request.auth.uid == uid || isSuper());
+        allow write: if false;
       }
     }
 
