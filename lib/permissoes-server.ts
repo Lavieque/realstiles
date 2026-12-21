@@ -56,3 +56,13 @@ export async function encomendaDoCaller(caller: Caller, encomendaId: string) {
   if (data.cliente_id !== caller.uid && !caller.permissoes.has('encomendas')) return null;
   return data;
 }
+
+// Só o administrador geral (clientes/{uid}.admin == true, como isSuper nas
+// firestore.rules). Devolve o uid, ou a resposta de erro a enviar.
+export async function exigirSuperAdmin(req: Request): Promise<{ uid: string } | NextResponse> {
+  const caller = await autenticar(req);
+  if (caller instanceof NextResponse) return caller;
+  const perfil = (await adminDb.collection('clientes').doc(caller.uid).get()).data();
+  if (perfil?.admin !== true) return NextResponse.json({ error: 'Só o administrador geral' }, { status: 403 });
+  return { uid: caller.uid };
+}

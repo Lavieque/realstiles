@@ -7,6 +7,10 @@ import type { FormaEntrega, ItemEncomenda } from './encomendas';
 import { METODOS } from './pagamentos';
 import { PROVINCIAS, entregaDaEncomenda } from './entregas';
 import type { Modalidade, TarifaEntrega, Zona } from './entregas';
+import { prepararBeneficios, ErroBeneficio } from './beneficios-server';
+import type { AplicacaoBeneficios } from './beneficios-server';
+
+export { ErroBeneficio };
 
 // Criação de encomendas no servidor. O cliente envia apenas o que não pode
 // ser derivado (que produto, que variante, quantidade, dados de entrega); os
@@ -43,6 +47,9 @@ export interface PedidoEncomenda {
   // Destino para a tarifa de entrega (terminal e domicílio)
   provincia?: string;
   zona?: string;
+  // Benefícios a aplicar (lib/beneficios-server.ts)
+  usar_voucher?: boolean;
+  usar_saldo?: boolean;
 }
 
 const texto = (v: unknown, max: number) => String(v ?? '').trim().slice(0, max);
@@ -162,20 +169,42 @@ export async function estimarEntrega(itensBrutos: unknown, destinoBruto: Paramet
 // Número sequencial atribuído atomicamente (contador em
 // config/contador_encomendas, agora escrito só pelo Admin SDK) — junto com o
 // id do documento forma a referência ENC de lib/referencia.ts.
-async function criarComNumeroSequencial(dados: Record<string, unknown>) {
+//
+// Na mesma transacção reserva o voucher e desconta o saldo de prenda, para
+// não se gastar o mesmo benefício em duas encomendas criadas em paralelo.
+async function criarComNumeroSequencial(
+  dados: Record<string, unknown>,
+  beneficios: { uid: string; usar_voucher: boolean; usar_saldo: boolean; subtotal: number; total: number },
+) {
   const novoRef = adminDb.collection('encomendas').doc();
   const contadorRef = adminDb.collection('config').doc('contador_encomendas');
+  const usaBeneficios = beneficios.usar_voucher || beneficios.usar_saldo;
 
-  const numero_sequencial = await adminDb.runTransaction(async (tx) => {
+  const resultado = await adminDb.runTransaction(async (tx) => {
     const snap = await tx.get(contadorRef);
+    const prep = usaBeneficios ? await prepararBeneficios(tx, beneficios.uid, beneficios, beneficios) : null;
+
     const atual = snap.exists ? Number(snap.data()?.atual) || 0 : 0;
     const proximo = atual + 1;
+    const ap: AplicacaoBeneficios = prep?.aplicacao
+      ?? { desconto_voucher: 0, saldo_usado: 0, total: beneficios.total };
+    // Paga por inteiro com voucher e saldo: não passa pelo gateway
+    const pagaComBeneficios = usaBeneficios && ap.total === 0;
+
     tx.set(contadorRef, { atual: proximo }, { merge: true });
-    tx.set(novoRef, { ...dados, numero_sequencial: proximo });
-    return proximo;
+    tx.set(novoRef, {
+      ...dados,
+      numero_sequencial: proximo,
+      total: ap.total,
+      ...(ap.voucher_id ? { voucher_id: ap.voucher_id, desconto_voucher: ap.desconto_voucher } : {}),
+      ...(ap.saldo_usado > 0 ? { saldo_usado: ap.saldo_usado } : {}),
+      ...(pagaComBeneficios ? { estado: 'confirmada', pagamento_estado: 'pago', pagamento_metodo: 'saldo' } : {}),
+    });
+    prep?.escrever(novoRef.id);
+    return { numero_sequencial: proximo, aplicacao: ap, paga: pagaComBeneficios };
   });
 
-  return { id: novoRef.id, numero_sequencial };
+  return { id: novoRef.id, ...resultado };
 }
 
 export interface EncomendaCriada {
@@ -185,6 +214,10 @@ export interface EncomendaCriada {
   taxa_entrega: number;
   total: number;
   entrega_sob_consulta: boolean;
+  desconto_voucher: number;
+  saldo_usado: number;
+  // Paga por inteiro com voucher e saldo: já confirmada, sem pagamento a fazer
+  paga: boolean;
 }
 
 export async function criarEncomendaServidor(
@@ -226,7 +259,7 @@ export async function criarEncomendaServidor(
   const notif_canal: 'email' | 'whatsapp' =
     canal === 'whatsapp' || canal === 'email' ? canal : (cliente_email ? 'email' : 'whatsapp');
 
-  const criada = await criarComNumeroSequencial({
+  const { aplicacao, ...criada } = await criarComNumeroSequencial({
     cliente_id: caller.uid,
     ...(perfil?.nome ? { cliente_nome: String(perfil.nome) } : {}),
     cliente_email,
@@ -249,13 +282,21 @@ export async function criarEncomendaServidor(
     pagamento_estado: 'pendente',
     notif_canal,
     criado_em: FieldValue.serverTimestamp(),
+  }, {
+    uid: caller.uid,
+    usar_voucher: pedido.usar_voucher === true,
+    usar_saldo: pedido.usar_saldo === true,
+    subtotal,
+    total,
   });
 
   return {
     ...criada,
     subtotal,
     taxa_entrega,
-    total,
+    total: aplicacao.total,
     entrega_sob_consulta: sobConsulta,
+    desconto_voucher: aplicacao.desconto_voucher,
+    saldo_usado: aplicacao.saldo_usado,
   };
 }

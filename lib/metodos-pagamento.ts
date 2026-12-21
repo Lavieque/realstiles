@@ -29,5 +29,6 @@ export const INFO_METODO: Record<MetodoPagamento, InfoMetodo> = {
 export function nomeMetodo(metodo?: string | null): string {
   if (!metodo) return '—';
   if (metodo === 'paysuite') return 'PaySuite';
+  if (metodo === 'saldo') return 'Voucher e saldo de prenda';
   return INFO_METODO[metodo as MetodoPagamento]?.nome ?? metodo;
 }

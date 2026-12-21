@@ -15,6 +15,7 @@ import type { User } from 'firebase/auth';
 import { AlertTriangle, Package, Heart, Truck, MessageCircle, Settings, Key, LogOut, Check, Mail, Smartphone, ArrowLeft, Pencil, MessageSquareText, Trash2 } from 'lucide-react';
 import { apiFetch } from '@/lib/api-fetch';
 import { caminhoInternoSeguro } from '@/lib/sessao';
+import BeneficiosConta from '@/components/BeneficiosConta';
 
 type Tab = 'entrar' | 'registar' | 'recuperar';
 type Metodo = 'email' | 'whatsapp';
@@ -305,6 +306,8 @@ function ContaInner() {
             <Link href="/acompanhar"><Truck size={20} strokeWidth={1.5} /><span><strong>Acompanhar encomenda</strong><small>Com a referência</small></span></Link>
             <Link href="/ajuda"><MessageCircle size={20} strokeWidth={1.5} /><span><strong>Ajuda e contacto</strong><small>Fala com a equipa</small></span></Link>
           </nav>
+
+          <BeneficiosConta />
 
           <div className="conta-grid">
             <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>

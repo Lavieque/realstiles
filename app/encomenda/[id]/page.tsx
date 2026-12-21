@@ -110,9 +110,11 @@ export default function EncomendaPage({ params }: { params: { id: string } }) {
         body: JSON.stringify({ tipo: 'cancelamento_cliente', encomenda_id: encomenda.id }),
       }).catch(() => {});
       setEncomenda(e => e ? { ...e, estado: 'cancelada' } : e);
-      mostrarToast('Encomenda cancelada.', 'success');
-    } catch {
-      mostrarToast('Erro ao cancelar. Tenta novamente.', 'error');
+      mostrarToast(encomenda.desconto_voucher || encomenda.saldo_usado
+        ? 'Encomenda cancelada. O voucher e o saldo voltaram para a tua conta.'
+        : 'Encomenda cancelada.', 'success');
+    } catch (err) {
+      mostrarToast(err instanceof Error ? err.message : 'Erro ao cancelar. Tenta novamente.', 'error');
     } finally {
       setCancelando(false);
       setConfirmarCancel(false);
@@ -333,8 +335,20 @@ export default function EncomendaPage({ params }: { params: { id: string } }) {
               <span style={{ fontSize: 14 }}>{textoTaxaEntrega(encomenda)}</span>
             </div>
           )}
+          {!!encomenda.desconto_voucher && (
+            <div className="total-row" style={{ borderTop: 'none', paddingTop: 0, paddingBottom: 0 }}>
+              <span style={{ fontSize: 14, color: 'var(--gray-600)' }}>Voucher de fidelidade</span>
+              <span style={{ fontSize: 14, color: 'var(--green)' }}>−{encomenda.desconto_voucher.toFixed(2)} MZN</span>
+            </div>
+          )}
+          {!!encomenda.saldo_usado && (
+            <div className="total-row" style={{ borderTop: 'none', paddingTop: 0, paddingBottom: 0 }}>
+              <span style={{ fontSize: 14, color: 'var(--gray-600)' }}>Saldo de prenda</span>
+              <span style={{ fontSize: 14, color: 'var(--green)' }}>−{encomenda.saldo_usado.toFixed(2)} MZN</span>
+            </div>
+          )}
           <div className="total-row">
-            <span style={{ fontSize: 15, color: 'var(--gray-600)' }}>Total</span>
+            <span style={{ fontSize: 15, color: 'var(--gray-600)' }}>{encomenda.desconto_voucher || encomenda.saldo_usado ? 'Total a pagar' : 'Total'}</span>
             <span style={{ fontSize: 22, fontWeight: 700 }}>{encomenda.total?.toFixed(2)} MZN</span>
           </div>
         </div>
@@ -424,7 +438,9 @@ export default function EncomendaPage({ params }: { params: { id: string } }) {
         const criadoEmDate = (encomenda.criado_em as { toDate?: () => Date } | undefined)?.toDate?.() ?? new Date();
         const anoDoc = criadoEmDate.getFullYear();
         const numeroDoc = `FR ${anoDoc}/${codCurto}`;
-        const totalComIva = encomenda.total || 0;
+        // O saldo de prenda é uma forma de pagamento (entra no total facturado);
+        // o voucher é um desconto (já sai do total)
+        const totalComIva = (encomenda.total || 0) + (encomenda.saldo_usado || 0);
         const baseTributavel = totalComIva / (1 + IVA_TAXA);
         const valorIva = totalComIva - baseTributavel;
         const metodoLabel = nomeMetodo(encomenda.pagamento_metodo);
@@ -507,6 +523,9 @@ export default function EncomendaPage({ params }: { params: { id: string } }) {
             </table>
 
             <div className="fp-totais">
+              {!!encomenda.desconto_voucher && (
+                <div><span>Desconto (voucher de fidelidade)</span><span>−{encomenda.desconto_voucher.toFixed(2)} MZN</span></div>
+              )}
               <div><span>Base tributável</span><span>{baseTributavel.toFixed(2)} MZN</span></div>
               <div><span>IVA ({(IVA_TAXA * 100).toFixed(0)}%)</span><span>{valorIva.toFixed(2)} MZN</span></div>
               <div className="fp-total-final"><span>TOTAL</span><span>{totalComIva.toFixed(2)} MZN</span></div>
@@ -516,6 +535,7 @@ export default function EncomendaPage({ params }: { params: { id: string } }) {
               <div>
                 <strong>Pagamento {pago ? 'recebido integralmente' : 'pendente'}:</strong> {totalComIva.toFixed(2)} MZN — {metodoLabel}
                 {encomenda.pagamento_ref && <> — Referência: {encomenda.pagamento_ref}</>}
+                {!!encomenda.saldo_usado && encomenda.pagamento_metodo !== 'saldo' && <> (dos quais {encomenda.saldo_usado.toFixed(2)} MZN com saldo de prenda)</>}
               </div>
               {siteConfig.fatura_condicoes && (
                 <div><strong>CONDIÇÕES DE ENTREGA:</strong> {siteConfig.fatura_condicoes}</div>
