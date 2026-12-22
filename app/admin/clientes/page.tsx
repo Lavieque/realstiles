@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { Check } from 'lucide-react';
+import { Check, Gift } from 'lucide-react';
 import { getDocs, collection } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import { mostrarToast } from '@/components/Toast';
@@ -11,6 +11,7 @@ import { getRoles, atribuirRole, definirSuperAdmin } from '@/lib/roles';
 import type { Perfil } from '@/lib/auth';
 import type { Role } from '@/lib/roles';
 import { confirmar } from '@/components/Confirmar';
+import PrendaModal from '@/components/PrendaModal';
 
 export default function AdminClientesPage() {
   const acesso = useAcessoAdmin();
@@ -19,6 +20,7 @@ export default function AdminClientesPage() {
   const [roles, setRoles] = useState<Role[]>([]);
   const [loading, setLoading] = useState(true);
   const [filtro, setFiltro] = useState('');
+  const [prenda, setPrenda] = useState<Perfil | null>(null);
 
   useEffect(() => {
     getDocs(collection(db, 'clientes')).then(snap => {
@@ -78,6 +80,7 @@ export default function AdminClientesPage() {
               {roles.length === 0
                 ? 'Ainda não há roles. Cria uma role e escolhe os menus a que dá acesso; depois atribui-a aqui na coluna "Acesso ao painel".'
                 : 'Para dar acesso só a alguns menus, escolhe uma role na coluna "Acesso ao painel". Os menus de cada role definem-se em Roles e permissões.'}
+              {' '}O botão "Prenda" aparece só a administradores e a quem tem role: para funcionários sem acesso ao painel, cria uma role sem menus (ex.: Funcionário).
             </span>
             <Link href="/admin/roles" className="btn btn-primary btn-sm">{roles.length === 0 ? 'Criar role' : 'Gerir roles'}</Link>
           </div>
@@ -107,7 +110,12 @@ export default function AdminClientesPage() {
                         )}
                       </td>
                       {acesso.superAdmin && (
-                        <td>
+                        <td style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                          {(c.admin || nomeRole(c.role)) && (
+                            <button className="btn btn-outline btn-sm" onClick={() => setPrenda(c)} title="Dar ou retirar saldo de prenda para gastar na loja" style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                              <Gift size={13} strokeWidth={1.5} /> Prenda
+                            </button>
+                          )}
                           <button className="btn btn-outline btn-sm" onClick={() => toggleSuperAdmin(c)} title="Administrador tem acesso a todos os menus. Para acesso parcial, atribui uma role.">
                             {c.admin ? 'Remover acesso total' : 'Dar acesso total'}
                           </button>
@@ -121,6 +129,7 @@ export default function AdminClientesPage() {
           </div>
         </div>
       </div>
+      {acesso.superAdmin && <PrendaModal cliente={prenda} onFechar={() => setPrenda(null)} />}
     </>
   );
 }

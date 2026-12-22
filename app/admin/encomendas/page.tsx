@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { Package, Mail, MapPin, Phone, FileText, Download, CreditCard, Copy, RefreshCw } from 'lucide-react';
 import { auth } from '@/lib/firebase';
-import { getTodasEncomendas, getEncomenda, actualizarEstado, badgeEstadoClass, badgeEstadoLabel, formatarData, referenciaEncomenda, FORMAS_ENTREGA, textoTaxaEntrega } from '@/lib/encomendas';
+import { getTodasEncomendas, getEncomenda, actualizarEstado, mudarEstadoAdmin, badgeEstadoClass, badgeEstadoLabel, formatarData, referenciaEncomenda, FORMAS_ENTREGA, textoTaxaEntrega } from '@/lib/encomendas';
 import { mostrarToast } from '@/components/Toast';
 import { correspondePesquisa } from '@/lib/pesquisa';
 import type { Encomenda, EstadoEncomenda } from '@/lib/encomendas';
@@ -16,6 +16,7 @@ const ESTADOS: EstadoEncomenda[] = ['pendente', 'confirmada', 'enviada', 'entreg
 // continuarem a mostrar um nome legível em vez do identificador cru.
 const METODOS_PAGAMENTO: Record<string, string> = {
   mpesa: 'M-Pesa', emola: 'e-Mola', mkesh: 'mKesh', cartao: 'Cartão', paysuite: 'PaySuite',
+  saldo: 'Voucher e saldo de prenda',
 };
 
 const GATEWAYS_PAGAMENTO: Record<string, string> = {
@@ -91,16 +92,13 @@ export default function AdminEncomendasPage() {
   const handleEstado = async (id: string, estado: EstadoEncomenda) => {
     setSalvando(true);
     try {
-      await actualizarEstado(id, estado, notas);
-      // Mantém o contador de vendas dos produtos em linha com o estado
-      apiFetch('/api/admin/vendas', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ encomenda_id: id }),
-      }).catch(() => {});
+      // No servidor: data de entrega, contador de vendas, voucher e saldo
+      const { novo_voucher } = await mudarEstadoAdmin(id, estado, notas);
       setEncomendas(enc => enc.map(e => e.id === id ? { ...e, estado } : e));
       setSeleccionada(s => s ? { ...s, estado } : s);
-      mostrarToast('Estado actualizado', 'success');
+      mostrarToast(novo_voucher
+        ? `Estado actualizado. O cliente ganhou um voucher de ${novo_voucher.valor} MZN.`
+        : 'Estado actualizado', 'success');
       if (seleccionada?.notif_canal === 'whatsapp') {
         const tel = seleccionada.cliente_id?.startsWith('wa_')
           ? seleccionada.cliente_id.replace('wa_', '')
@@ -133,8 +131,8 @@ export default function AdminEncomendasPage() {
           }),
         }).catch(() => {});
       }
-    } catch {
-      mostrarToast('Erro ao actualizar', 'error');
+    } catch (err) {
+      mostrarToast(err instanceof Error ? err.message : 'Erro ao actualizar', 'error');
     } finally {
       setSalvando(false);
     }
@@ -344,8 +342,18 @@ export default function AdminEncomendasPage() {
                   <span>{textoTaxaEntrega(seleccionada)}</span>
                 </div>
               )}
+              {!!seleccionada.desconto_voucher && (
+                <div style={{ display: 'flex', justifyContent: 'space-between', paddingTop: 8, fontSize: 14, color: 'var(--gray-600)' }}>
+                  <span>Voucher de fidelidade</span><span>−{seleccionada.desconto_voucher.toFixed(2)} MZN</span>
+                </div>
+              )}
+              {!!seleccionada.saldo_usado && (
+                <div style={{ display: 'flex', justifyContent: 'space-between', paddingTop: 8, fontSize: 14, color: 'var(--gray-600)' }}>
+                  <span>Saldo de prenda</span><span>−{seleccionada.saldo_usado.toFixed(2)} MZN</span>
+                </div>
+              )}
               <div style={{ display: 'flex', justifyContent: 'space-between', paddingTop: 12, fontWeight: 700 }}>
-                <span>Total</span><span>{seleccionada.total?.toFixed(2)} MZN</span>
+                <span>Total{seleccionada.desconto_voucher || seleccionada.saldo_usado ? ' a pagar' : ''}</span><span>{seleccionada.total?.toFixed(2)} MZN</span>
               </div>
             </div>
 

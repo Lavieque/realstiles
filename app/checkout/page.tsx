@@ -3,6 +3,9 @@ import { useState, useEffect, useRef } from 'react';
 import Image from '@/components/CloudImage';
 import Link from 'next/link';
 import { Loader2, XCircle, Check, ArrowLeft, ArrowRight } from 'lucide-react';
+import { obterBeneficios } from '@/lib/beneficios-cliente';
+import { arred } from '@/lib/beneficios';
+import type { Beneficios } from '@/lib/beneficios';
 import { useCarrinho, getTotalPreco } from '@/store/carrinho';
 import { criarEncomendaPendente, FORMAS_ENTREGA } from '@/lib/encomendas';
 import type { FormaEntrega } from '@/lib/encomendas';
@@ -40,6 +43,17 @@ export default function CheckoutPage() {
   const entregaSobConsulta = !!entrega?.sobConsulta;
   const taxaEntrega = entrega?.taxa ?? 0;
   const total = subtotal + taxaEntrega;
+  // Voucher de fidelidade e saldo de prenda (o servidor recalcula ao criar)
+  const [beneficios, setBeneficios] = useState<Beneficios | null>(null);
+  const [usarVoucher, setUsarVoucher] = useState(false);
+  const [usarSaldo, setUsarSaldo] = useState(false);
+  const voucherDisp = beneficios?.voucher.disponiveis[0] ?? null;
+  const saldoDisp = beneficios?.saldo ?? 0;
+  const descontoVoucher = usarVoucher && voucherDisp ? arred(Math.min(voucherDisp.valor, subtotal)) : 0;
+  const saldoUsado = usarSaldo && saldoDisp > 0 ? arred(Math.min(saldoDisp, total - descontoVoucher)) : 0;
+  const aPagar = Math.max(0, arred(total - descontoVoucher - saldoUsado));
+  // Voucher e saldo cobrem tudo: não há pagamento a fazer
+  const semPagamento = (descontoVoucher > 0 || saldoUsado > 0) && aPagar === 0 && !aCalcular && destinoCompleto;
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(false);
   const [form, setForm] = useState({ email: '', morada: '', cidade: '', telefone: '', notas: '' });
@@ -53,6 +67,7 @@ export default function CheckoutPage() {
   useEffect(() => {
     const unsub = onAuthChange(async (u) => {
       setUser(u);
+      if (u && !u.isAnonymous) obterBeneficios().then(setBeneficios);
       if (u) {
         const p = await getPerfil(u.uid);
         if (p) {
@@ -114,7 +129,7 @@ export default function CheckoutPage() {
 
   // Encomenda já criada para este carrinho: "Tentar de novo" depois de uma
   // tentativa falhada paga a mesma, em vez de criar outra
-  const assinaturaCarrinho = JSON.stringify([items.map(i => [i.key, i.quantidade, i.preco]), formaEntrega, provincia, zona, form.cidade, form.morada, total]);
+  const assinaturaCarrinho = JSON.stringify([items.map(i => [i.key, i.quantidade, i.preco]), formaEntrega, provincia, zona, form.cidade, form.morada, total, usarVoucher, usarSaldo]);
   const encomendaCriadaRef = useRef<{ id: string; assinatura: string } | null>(null);
 
   const handleCheckout = async () => {
@@ -123,7 +138,7 @@ export default function CheckoutPage() {
       const reutilizar = encomendaCriadaRef.current?.assinatura === assinaturaCarrinho;
       // O total cobrado é o que o servidor calcular a partir dos produtos e da
       // configuração do site — o que se mostra aqui é só a estimativa
-      const encId = reutilizar ? encomendaCriadaRef.current!.id : (await criarEncomendaPendente({
+      const criada = reutilizar ? null : await criarEncomendaPendente({
         itens: items,
         // Ponto de recolha não tem morada do cliente
         morada: formaEntrega === 'domicilio' ? form.morada : '',
@@ -134,9 +149,19 @@ export default function CheckoutPage() {
         notas: form.notas,
         pagamento_metodo: metodo,
         forma_entrega: formaEntrega,
-      })).id;
+        usar_voucher: usarVoucher && !!voucherDisp,
+        usar_saldo: usarSaldo && saldoDisp > 0,
+      });
+      const encId = criada ? criada.id : encomendaCriadaRef.current!.id;
       encomendaCriadaRef.current = { id: encId, assinatura: assinaturaCarrinho };
       setEncomendaId(encId);
+
+      // Paga por inteiro com voucher e saldo: já está confirmada
+      if (criada?.paga) {
+        limpar();
+        window.location.href = `/encomenda/${encId}?confirmada=1`;
+        return;
+      }
 
       // Telemóvel: o popup abre já e é ele que envia o pedido e espera o PIN
       if (INFO_METODO[metodo].movel) {
@@ -214,7 +239,7 @@ export default function CheckoutPage() {
                   encomendaId={encomendaId}
                   metodo={metodo}
                   telefone={pagTelefone}
-                  montante={total}
+                  montante={aPagar}
                   iniciar={() => iniciarPagamento({
                     encomendaId,
                     metodo,
@@ -345,6 +370,31 @@ export default function CheckoutPage() {
             {pagStatus === 'idle' && passo === 2 && (
               <form onSubmit={e => { e.preventDefault(); setPasso(3); window.scrollTo({ top: 0, behavior: 'smooth' }); }}>
                 <h2 className="checkout-titulo">Como queres pagar?</h2>
+                {(voucherDisp || saldoDisp > 0) && (
+                  <div className="checkout-beneficios">
+                    {voucherDisp && (
+                      <label className="checkout-beneficio">
+                        <input type="checkbox" checked={usarVoucher} onChange={e => setUsarVoucher(e.target.checked)} />
+                        <span>
+                          <strong>Usar voucher de fidelidade (−{voucherDisp.valor} MZN)</strong>
+                          <small>Válido até {new Date(voucherDisp.expira_em).toLocaleDateString('pt-MZ', { day: '2-digit', month: 'short', year: 'numeric' })}. Um por encomenda.</small>
+                        </span>
+                      </label>
+                    )}
+                    {saldoDisp > 0 && (
+                      <label className="checkout-beneficio">
+                        <input type="checkbox" checked={usarSaldo} onChange={e => setUsarSaldo(e.target.checked)} />
+                        <span>
+                          <strong>Usar saldo de prenda ({saldoDisp.toFixed(2)} MZN disponíveis)</strong>
+                          <small>O que sobrar fica para a próxima compra.</small>
+                        </span>
+                      </label>
+                    )}
+                  </div>
+                )}
+                {semPagamento ? (
+                  <p className="checkout-nota" style={{ marginTop: 16 }}>O voucher e o saldo cobrem o total. Não tens nada a pagar.</p>
+                ) : (<>
                 {metodosDisp?.length === 0 && (
                   <p style={{ fontSize: 13, color: 'var(--red)', marginBottom: 12 }}>
                     Pagamentos online indisponíveis de momento. Fala connosco via WhatsApp.
@@ -371,9 +421,10 @@ export default function CheckoutPage() {
                 ) : (
                   <p className="checkout-nota" style={{ marginTop: 16 }}>Serás redirecionado para a página de pagamento segura.</p>
                 )}
+                </>)}
                 <div className="checkout-botoes">
                   <button type="button" className="btn-claro" onClick={() => setPasso(1)}><ArrowLeft size={16} strokeWidth={1.75} /> Voltar</button>
-                  <button className="btn-escuro" type="submit" disabled={metodosDisp?.length === 0}>Rever a compra <ArrowRight size={16} strokeWidth={1.75} /></button>
+                  <button className="btn-escuro" type="submit" disabled={metodosDisp?.length === 0 && !semPagamento}>Rever a compra <ArrowRight size={16} strokeWidth={1.75} /></button>
                 </div>
               </form>
             )}
@@ -396,14 +447,18 @@ export default function CheckoutPage() {
                   </div>
                   <div>
                     <dt>Pagamento <button type="button" onClick={() => setPasso(2)}>Alterar</button></dt>
-                    <dd>{movelOuCartao.nome}{metodo !== 'cartao' && pagTelefone ? ` · ${pagTelefone}` : ''}</dd>
+                    <dd>
+                      {semPagamento ? 'Pago com voucher e saldo de prenda' : <>{movelOuCartao.nome}{metodo !== 'cartao' && pagTelefone ? ` · ${pagTelefone}` : ''}</>}
+                      {descontoVoucher > 0 && <><br />Voucher: −{descontoVoucher.toFixed(2)} MZN</>}
+                      {saldoUsado > 0 && <><br />Saldo de prenda: −{saldoUsado.toFixed(2)} MZN</>}
+                    </dd>
                   </div>
                 </dl>
                 <p className="checkout-nota">Ao pagar, aceitas os <Link href="/termos">termos e condições</Link> e a <Link href="/politicas">política de compras</Link>.</p>
                 <div className="checkout-botoes">
                   <button type="button" className="btn-claro" onClick={() => setPasso(2)}><ArrowLeft size={16} strokeWidth={1.75} /> Voltar</button>
                   <button className="btn-escuro" type="button" onClick={handleCheckout} disabled={loading}>
-                    {loading ? 'A processar...' : metodo === 'cartao' ? 'Pagar com cartão' : `Pagar com ${movelOuCartao.nome}`}
+                    {loading ? 'A processar...' : semPagamento ? 'Confirmar encomenda' : metodo === 'cartao' ? 'Pagar com cartão' : `Pagar com ${movelOuCartao.nome}`}
                   </button>
                 </div>
               </div>
@@ -429,7 +484,13 @@ export default function CheckoutPage() {
               <span>{FORMAS_ENTREGA[formaEntrega]}</span>
               {textoEntrega ? <span>{textoEntrega}</span> : <Preco valor={taxaEntrega} />}
             </div>
-            <div className="resumo-linha resumo-total"><span>Total</span><Preco valor={total} className="preco-atual" /></div>
+            {descontoVoucher > 0 && (
+              <div className="resumo-linha resumo-desconto"><span>Voucher de fidelidade</span><span>−{descontoVoucher.toFixed(2)} MZN</span></div>
+            )}
+            {saldoUsado > 0 && (
+              <div className="resumo-linha resumo-desconto"><span>Saldo de prenda</span><span>−{saldoUsado.toFixed(2)} MZN</span></div>
+            )}
+            <div className="resumo-linha resumo-total"><span>{descontoVoucher > 0 || saldoUsado > 0 ? 'Total a pagar' : 'Total'}</span><Preco valor={aPagar} className="preco-atual" /></div>
             <p className="resumo-info">Prazo final estimado de 15 a 30 dias úteis, após confirmação do pagamento e da encomenda.</p>
           </aside>
         </div>

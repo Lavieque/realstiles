@@ -3,6 +3,7 @@ import { FieldValue, type DocumentSnapshot } from 'firebase-admin/firestore';
 import { METODOS_PAGAMENTO } from './metodos-pagamento';
 import type { MetodoPagamento } from './metodos-pagamento';
 import { notificarEncomendaPaga } from './email';
+import { sincronizarBeneficios } from './beneficios-server';
 import { sincronizarVendas } from './vendas-server';
 
 export type { MetodoPagamento };
@@ -202,6 +203,14 @@ export async function marcarPagamentoPago(
     await sincronizarVendas(pagamento.encomenda_id);
   } catch (e) {
     console.error('[pagamentos] contagem de vendas falhou', e);
+  }
+
+  // Voucher reservado passa a usado (e, se a encomenda estava cancelada,
+  // volta a gastar o voucher e o saldo que lhe tinham sido devolvidos)
+  try {
+    await sincronizarBeneficios(pagamento.encomenda_id);
+  } catch (e) {
+    console.error('[pagamentos] sincronização de benefícios falhou', e);
   }
 
   // Depois do commit: só se avisa quando o estado já está gravado. A guarda
