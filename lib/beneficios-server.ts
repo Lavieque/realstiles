@@ -175,13 +175,13 @@ export async function ajustarSaldo(uid: string, valor: number, motivo: string, a
 
   const cliente = await adminDb.collection('clientes').doc(uid).get();
   if (!cliente.exists) throw new ErroBeneficio('Utilizador não encontrado', 404);
-  // Prendas só para quem tem role (ex.: "Funcionário", uma role sem menus).
+  // Prendas só para administradores gerais ou quem tem role (ex.: "Funcionário", uma role sem menus).
   // Retirar continua possível, para corrigir um saldo depois de tirar a role.
-  if (valor > 0) {
+  if (valor > 0 && cliente.data()?.admin !== true) {
     const role = cliente.data()?.role;
     const existe = typeof role === 'string' && role
       && (await adminDb.collection('roles').doc(role).get()).exists;
-    if (!existe) throw new ErroBeneficio('Só se dão prendas a utilizadores com role (ex.: Funcionário).', 403);
+    if (!existe) throw new ErroBeneficio('Só se dão prendas a administradores ou utilizadores com role (ex.: Funcionário).', 403);
   }
 
   const saldoRef = adminDb.collection(COL_SALDOS).doc(uid);
