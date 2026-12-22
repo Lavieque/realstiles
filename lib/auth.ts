@@ -17,6 +17,7 @@ import {
 import { doc, setDoc, getDoc, updateDoc, deleteDoc, serverTimestamp } from 'firebase/firestore';
 import { auth, db } from './firebase';
 import { marcarLogoutVoluntario } from './sessao';
+import { getPermissoesPerfil } from './roles';
 
 const googleProvider = new GoogleAuthProvider();
 
@@ -137,6 +138,16 @@ export async function getPerfil(uid: string): Promise<Perfil | null> {
 // final das permissões é feita no AdminGuard e nas firestore.rules.
 export function temAcessoAdmin(perfil: Pick<Perfil, 'admin' | 'role'> | null | undefined): boolean {
   return !!perfil && (perfil.admin === true || !!perfil.role);
+}
+
+// Abre o painel? Uma role sem menus (ex.: "Funcionário", que só serve para
+// receber prendas) não abre: quem a tem nem consegue ler a role (as
+// firestore.rules exigem isEquipa), e fica sem permissões.
+export async function abrePainelAdmin(perfil: Perfil | null | undefined): Promise<boolean> {
+  if (!perfil) return false;
+  if (perfil.admin === true) return true;
+  if (!perfil.role) return false;
+  return (await getPermissoesPerfil(perfil).catch(() => null))?.permissoes.size ? true : false;
 }
 
 export function onAuthChange(callback: (user: User | null) => void) {

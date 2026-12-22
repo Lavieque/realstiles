@@ -3,7 +3,7 @@ import Link from 'next/link';
 import Image from 'next/image';
 import { useEffect, useState } from 'react';
 import { useCarrinho, getTotalItems } from '@/store/carrinho';
-import { onAuthChange, getPerfil, logout, temAcessoAdmin } from '@/lib/auth';
+import { onAuthChange, getPerfil, logout, abrePainelAdmin } from '@/lib/auth';
 import type { Perfil } from '@/lib/auth';
 import { getCategoriasConfig } from '@/lib/produtos';
 import type { CategoriaConfig } from '@/lib/produtos';
@@ -14,6 +14,7 @@ export default function Nav() {
   const { items, bumped, abrirDrawer } = useCarrinho();
   const count = getTotalItems(items);
   const [perfil, setPerfil] = useState<Perfil | null>(null);
+  const [painelAdmin, setPainelAdmin] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [catsOpen, setCatsOpen] = useState(false);
   const [contaMenuOpen, setContaMenuOpen] = useState(false);
@@ -46,8 +47,10 @@ export default function Nav() {
       if (user) {
         const p = await getPerfil(user.uid);
         setPerfil(p);
+        setPainelAdmin(await abrePainelAdmin(p));
       } else {
         setPerfil(null);
+        setPainelAdmin(false);
       }
     });
     return unsub;
@@ -101,7 +104,7 @@ export default function Nav() {
                 <li className="nav-submenu-titulo">{perfil.nome || perfil.email}</li>
                 <li><Link href="/conta">A minha conta</Link></li>
                 <li><Link href="/encomendas">Encomendas</Link></li>
-                {temAcessoAdmin(perfil) && <li><Link href="/admin">Admin</Link></li>}
+                {painelAdmin && <li><Link href="/admin">Admin</Link></li>}
                 <li className="nav-submenu-sep" />
                 <li><a href="#" onClick={(e) => { e.preventDefault(); handleLogout(); }}>Sair</a></li>
               </ul>
